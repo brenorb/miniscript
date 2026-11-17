@@ -13,6 +13,9 @@ const WORD_NUMBERS: Record<string, number> = {
   twelve: 12,
 }
 
+// A relative timelock counts at most 65535 blocks (BIP68, about 455 days).
+const MAX_RELATIVE_BLOCKS = 0xffff
+
 const DEFAULT_HASH_256 =
   'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789'
 
@@ -360,6 +363,12 @@ export function deterministicPolicyRepair(prompt: string, invalidPolicy: string)
   const weighted = maybeWeightedBackup(prompt)
   if (weighted) {
     return weighted
+  }
+
+  // A longer delay cannot be written as older(); emitting it, or a default
+  // in its place, would produce a policy that unlocks at a different time.
+  if (durationBlocks !== null && durationBlocks > MAX_RELATIVE_BLOCKS) {
+    return null
   }
 
   if (

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { deterministicPolicyRepair } from './deterministicPolicyRepair'
 import { summarizeExpression } from './miniscriptTooling'
 
 // TimelockRules: a relative timelock must mean what it says under BIP68,
@@ -16,4 +17,13 @@ describe('relative timelocks', () => {
     expect((await summarizeExpression('and(pk(a),older(4194314))', 'p2wsh')).valid).toBe(true)
   })
 
+  it('does not repair a request whose delay no relative timelock can hold', () => {
+    const prompt = 'A 2FA wallet: user and service sign together, after 500 days the user alone is enough'
+    expect(deterministicPolicyRepair(prompt, '')).toBeNull()
+  })
+
+  it('still repairs the same request with a delay that fits', () => {
+    const prompt = 'A 2FA wallet: user and service sign together, after 90 days the user alone is enough'
+    expect(deterministicPolicyRepair(prompt, '')).toBe('and(pk(user),or(99@pk(service),older(12960)))')
+  })
 })
