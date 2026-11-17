@@ -104,6 +104,34 @@ function buildFailureSummary(
   }
 }
 
+const BIP68_TYPE_FLAG = 1 << 22
+const BIP68_VALUE_MASK = 0xffff
+
+/**
+ * Describe the first older(n) whose BIP68 meaning differs from its number.
+ *
+ * Consensus keeps only the low 16 bits of a relative timelock, in blocks, or
+ * in 512-second units when bit 22 is set. older(72000) therefore locks for
+ * 6464 blocks, about 45 days, not 72000 blocks. The policy compiler accepts
+ * such values, so the workbench checks them itself.
+ */
+export function relativeTimelockProblem(expression: string): string | null {
+  for (const match of expression.matchAll(/older\((\d+)\)/g)) {
+    const value = Number(match[1])
+    const effective = value & BIP68_VALUE_MASK
+    const extraBits = value & ~(BIP68_TYPE_FLAG | BIP68_VALUE_MASK)
+    if (!Number.isSafeInteger(value) || extraBits !== 0 || effective === 0) {
+      const unit = value & BIP68_TYPE_FLAG ? '512-second intervals' : 'blocks'
+      return (
+        `older(${match[1]}) is not a relative timelock as written: BIP68 reads ` +
+        `only its low 16 bits, so it would lock for ${effective} ${unit}. ` +
+        'Relative locks hold at most 65535 blocks; use after() for longer delays.'
+      )
+    }
+  }
+  return null
+}
+
 export async function summarizeExpression(
   rawInput: string,
   context: CompileContext,
@@ -178,7 +206,8 @@ export async function summarizeExpression(
   }
 
   const effectiveAsm = asm || compileResult.asm
-  const error = policyError ?? compileResult.error ?? analysis.error
+  const timelockError = relativeTimelockProblem(miniscript)
+  const error = policyError ?? timelockError ?? compileResult.error ?? analysis.error
 
   return {
     kind: policyLike ? 'policy' : 'miniscript',
@@ -189,8 +218,8 @@ export async function summarizeExpression(
     asm: effectiveAsm,
     policyCompilerSane,
     policyCompilerSublevel,
-    valid: analysis.valid,
-    sane: analysis.issane,
+    valid: analysis.valid && !timelockError,
+    sane: analysis.issane && !timelockError,
     saneSublevel: analysis.issanesublevel,
     nonMalleable: analysis.nonMalleable,
     needsSignature: analysis.needsSignature,
